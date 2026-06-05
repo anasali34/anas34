@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ku">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRO SHOP FINAL</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{font-family:Arial;background:#eef2f7;margin:0;}
+.header{background:#1976d2;color:#fff;padding:10px;text-align:center;}
+
+.box{padding:10px;}
+
+.grid{
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:10px;
+}
+
+.card{
+  background:#fff;
+  padding:10px;
+  border-radius:10px;
+  margin:5px 0;
+  box-shadow:0 2px 5px rgba(0,0,0,0.1);
+}
+
+button{
+  width:100%;
+  padding:8px;
+  margin-top:5px;
+  background:#1976d2;
+  color:#fff;
+  border:none;
+  border-radius:6px;
+}
+
+input,select{
+  width:100%;
+  padding:8px;
+  margin:5px 0;
+}
+
+.footer{
+  position:fixed;
+  bottom:0;
+  left:0;
+  right:0;
+  background:#fff;
+  padding:8px;
+  text-align:center;
+  box-shadow:0 -2px 6px rgba(0,0,0,0.1);
+}
+
+.hide{display:none;}
+</style>
+</head>
+
+<body>
+
+<div class="header">🏪 PRO SHOP FINAL SYSTEM</div>
+
+<div class="box">
+
+<!-- LOGIN -->
+<div id="loginBox">
+  <h3>🔐 Login</h3>
+  <input id="user" placeholder="Username">
+  <input id="pass" type="password" placeholder="Password">
+  <button onclick="login()">LOGIN</button>
+</div>
+
+<!-- APP -->
+<div id="app" class="hide">
+
+<h3 id="roleText"></h3>
+
+<!-- ADMIN -->
+<div id="adminPanel" class="hide">
+
+<h3>👑 Admin Panel</h3>
+
+<input id="pname" placeholder="Product name">
+<input id="pprice" placeholder="Sell price">
+<input id="pcost" placeholder="Buy price (cost)">
+<input id="pstock" placeholder="Stock">
+<input id="pimg" type="file" accept="image/*">
+
+<button onclick="addProduct()">Add Product</button>
+
+<hr>
+
+<button onclick="showReport()">📊 Daily Report</button>
+<button onclick="showBest()">🏆 Best Selling</button>
+<button onclick="showProfit()">💰 Profit</button>
+<button onclick="showInvoices()">📚 Invoice History</button>
+
+<div id="reportBox"></div>
+
+</div>
+
+<!-- PRODUCTS -->
+<h3>📦 Products</h3>
+<div class="grid" id="plist"></div>
+
+<hr>
+
+<!-- CART -->
+<h3>🛒 Cart</h3>
+<div id="cartBox"></div>
+
+<input id="customer" placeholder="Customer">
+
+<select id="payType">
+  <option value="cash">Cash</option>
+  <option value="credit">Credit</option>
+  <option value="installment">Installment</option>
+</select>
+
+<button onclick="checkout()">CHECKOUT + PDF</button>
+
+</div>
+
+<!-- TOTAL -->
+<div class="footer">
+💰 Total: <b><span id="total">0</span>$</b>
+</div>
+
+<script>
+
+/* USERS */
+let users=[
+  {u:"admin",p:"1122",role:"admin"},
+  {u:"staff",p:"1133",role:"cashier"}
+];
+
+let role="";
+
+/* DATA */
+let products=JSON.parse(localStorage.getItem("products")||"[]");
+let sales=JSON.parse(localStorage.getItem("sales")||"[]");
+let invoices=JSON.parse(localStorage.getItem("invoices")||"[]");
+let productSales=JSON.parse(localStorage.getItem("productSales")||"{}");
+
+let cart=[];
+
+/* LOGIN */
+function login(){
+
+  let ok=users.find(x=>x.u==user.value && x.p==pass.value);
+
+  if(!ok) return alert("Wrong login");
+
+  role=ok.role;
+
+  loginBox.classList.add("hide");
+  app.classList.remove("hide");
+
+  roleText.innerHTML="Role: "+role;
+
+  if(role=="admin") adminPanel.classList.remove("hide");
+
+  render();
+}
+
+/* ADD PRODUCT */
+function addProduct(){
+
+  if(role!="admin") return alert("Only admin");
+
+  let file=pimg.files[0];
+  let reader=new FileReader();
+
+  reader.onload=function(){
+
+    products.push({
+      name:pname.value,
+      price:Number(pprice.value),
+      cost:Number(pcost.value),
+      stock:Number(pstock.value),
+      img:reader.result
+    });
+
+    localStorage.setItem("products",JSON.stringify(products));
+    render();
+  }
+
+  if(file) reader.readAsDataURL(file);
+}
+
+/* ADD TO CART */
+function addToCart(i){
+  let p=products[i];
+
+  let item=cart.find(x=>x.name===p.name);
+
+  if(item) item.qty++;
+  else cart.push({name:p.name,price:p.price,cost:p.cost,qty:1});
+
+  renderCart();
+}
+
+function plus(i){ cart[i].qty++; renderCart(); }
+function minus(i){ cart[i].qty--; if(cart[i].qty<=0) cart.splice(i,1); renderCart(); }
+
+/* RENDER */
+function render(){
+
+  plist.innerHTML="";
+
+  products.forEach((p,i)=>{
+
+    plist.innerHTML+=`
+      <div class="card">
+        ${p.img?`<img src="${p.img}" style="width:100%;border-radius:8px;">`:``}
+        🛒 ${p.name}<br>
+        💰 ${p.price}$<br>
+        📦 ${p.stock}
+
+        <button onclick="addToCart(${i})">Add</button>
+      </div>
+    `;
+  });
+
+  renderCart();
+}
+
+/* CART */
+function renderCart(){
+
+  cartBox.innerHTML="";
+
+  let total=0;
+
+  cart.forEach((c,i)=>{
+
+    let t=c.price*c.qty;
+    total+=t;
+
+    cartBox.innerHTML+=`
+      <div class="card">
+        ${c.name}<br>
+        Qty: ${c.qty}<br>
+        Total: ${t}$
+        <button onclick="plus(${i})">+</button>
+        <button onclick="minus(${i})">-</button>
+      </div>
+    `;
+  });
+
+  document.getElementById("total").innerText=total;
+}
+
+/* CHECKOUT */
+function checkout(){
+
+  if(cart.length==0) return alert("Empty cart");
+
+  let type=payType.value;
+  let customer=customer.value||"Walk-in";
+
+  let subtotal=cart.reduce((a,b)=>a+b.price*b.qty,0);
+  let tax=subtotal*0.1;
+  let total=subtotal+tax;
+
+  let profit=0;
+
+  cart.forEach(i=>{
+    profit += (i.price - i.cost) * i.qty;
+
+    if(!productSales[i.name]) productSales[i.name]=0;
+    productSales[i.name]+=i.qty;
+  });
+
+  localStorage.setItem("productSales",JSON.stringify(productSales));
+
+  let invoiceNo="INV-"+Date.now();
+
+  let inv={
+    id:invoiceNo,
+    date:new Date().toLocaleString(),
+    customer:customer,
+    total:total,
+    profit:profit,
+    items:cart
+  };
+
+  invoices.push(inv);
+  localStorage.setItem("invoices",JSON.stringify(invoices));
+
+  sales.push({date:new Date().toLocaleDateString(),total,profit});
+  localStorage.setItem("sales",JSON.stringify(sales));
+
+  autoPDF(inv);
+
+  cart=[];
+  renderCart();
+}
+
+/* PDF */
+function autoPDF(inv){
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+
+  let y=10;
+
+  doc.text("SHOP INVOICE",10,y); y+=10;
+
+  doc.text(inv.id,10,y); y+=10;
+  doc.text(inv.customer,10,y); y+=10;
+  doc.text(inv.date,10,y); y+=10;
+
+  inv.items.forEach(i=>{
+    doc.text(`${i.name} x${i.qty} = ${i.price*i.qty}$`,10,y);
+    y+=8;
+  });
+
+  doc.text("TOTAL: "+inv.total+"$",10,y);
+
+  doc.save(inv.id+".pdf");
+}
+
+/* REPORT */
+function showReport(){
+
+  let today=new Date().toLocaleDateString();
+
+  let t=sales.filter(s=>s.date===today);
+
+  let sum=t.reduce((a,b)=>a+b.total,0);
+
+  reportBox.innerHTML=`
+    📊 Sales: ${t.length}<br>
+    💰 Total: ${sum}$
+  `;
+}
+
+/* BEST SELL */
+function showBest(){
+
+  let arr=Object.keys(productSales).map(k=>({name:k,qty:productSales[k]}));
+
+  arr.sort((a,b)=>b.qty-a.qty);
+
+  reportBox.innerHTML="<h3>🏆 Best Selling</h3>";
+
+  arr.slice(0,5).forEach(p=>{
+    reportBox.innerHTML+=`
+      <div class="card">${p.name} - ${p.qty}</div>
+    `;
+  });
+}
+
+/* PROFIT */
+function showProfit(){
+
+  let today=new Date().toLocaleDateString();
+
+  let p=sales.filter(s=>s.date===today).reduce((a,b)=>a+b.profit,0);
+
+  reportBox.innerHTML=`💰 Profit Today: ${p}$`;
+}
+
+/* INVOICES */
+function showInvoices(){
+
+  reportBox.innerHTML="<h3>📚 Invoices</h3>";
+
+  invoices.forEach(i=>{
+    reportBox.innerHTML+=`
+      <div class="card">
+        ${i.id}<br>
+        ${i.customer}<br>
+        ${i.total}$
+      </div>
+    `;
+  });
+}
+
+render();
+
+</script>
+
+</body>
+</html>
